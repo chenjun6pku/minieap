@@ -73,6 +73,8 @@ MiniEAP
 minieap -u 201000000 -p 15000000000 -n en0 --module printer --module rjv3 --module printer --if-impl libpcap
 ```
 
+锐捷插件支持 UTF-8 中文服务名：直接使用 `--service 有线1x上网` 即可。编译时启用 `ENABLE_GBCONV=true` 后，程序会自动把合法 UTF-8 输入转换为 GBK；如果输入不是合法 UTF-8（例如已经是 GBK 原始字节），则按原始字节发送。ASCII 服务名不受影响。
+
 ## 注意事项
 
 本项目刚成立不久，虽然有过测试，但无法保证高可靠性。欢迎大家提出意见，谢谢！

@@ -132,4 +132,17 @@ typedef struct _packet_plugin_rjv3_priv {
 RESULT rjv3_append_priv(struct _packet_plugin* this, ETH_EAP_FRAME* frame);
 RESULT rjv3_process_result_prop(ETH_EAP_FRAME* frame);
 void rjv3_start_secondary_auth(void* vthis);
+
+/*
+ * Fill the fixed-size RJv3 service field.
+ *
+ * Valid UTF-8 input is converted to GBK when GBCONV is available; invalid
+ * UTF-8 is treated as raw legacy GBK bytes. The buffer is zero-padded so the
+ * field keeps its protocol-defined size.
+ *
+ * Returns 0 on success, -1 on invalid/unrepresentable input or if it does
+ * not fit in name_buf_len.
+ */
+int rjv3_format_service_name(uint8_t* name_buf, size_t name_buf_len,
+                             const char* service_name);
 #endif

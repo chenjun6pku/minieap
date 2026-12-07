@@ -3081,7 +3081,7 @@ static uint16_t table[] = {
 static uint16_t gbk_to_index(char byte1, char byte2)
 {
     uint16_t result = 0;
-    if ((byte2 & 0xC0) == 0x10)
+    if ((byte2 & 0xC0) == 0x40)
     {
         /* 1xxxxxxx 01xxxxxx -> 001xxxxx xxxxxxxx */
         result |= byte2 & 0x3F;
@@ -3175,5 +3175,181 @@ size_t gbconv8(const char *src, size_t srclen, char *dst, size_t dstlen)
     gbconv8_FILL_DEST(0);
     return len;
 #undef gbconv8_FILL_DEST
+}
+
+/*
+ * Return 1 if the byte range is valid UTF-8, 0 otherwise. A NUL byte
+ * terminates the input early. Four-byte sequences are considered valid
+ * UTF-8 here; utf8_to_gbk() rejects them because GBK cannot represent them.
+ */
+int utf8_is_valid(const char *src, size_t srclen)
+{
+    const unsigned char *input = (const unsigned char *)src;
+    size_t i = 0;
+
+    if (src == NULL) {
+        return 0;
+    }
+
+    while (i < srclen && input[i] != 0) {
+        unsigned char first = input[i];
+        uint32_t codepoint;
+        int extra;
+        int j;
+
+        if (first < 0x80) {
+            i++;
+            continue;
+        } else if ((first & 0xE0) == 0xC0) {
+            codepoint = first & 0x1F;
+            extra = 1;
+        } else if ((first & 0xF0) == 0xE0) {
+            codepoint = first & 0x0F;
+            extra = 2;
+        } else if ((first & 0xF8) == 0xF0) {
+            codepoint = first & 0x07;
+            extra = 3;
+        } else {
+            return 0;
+        }
+
+        if (i + (size_t)extra >= srclen) {
+            return 0;
+        }
+
+        for (j = 1; j <= extra; j++) {
+            if ((input[i + j] & 0xC0) != 0x80) {
+                return 0;
+            }
+            codepoint = (codepoint << 6) | (input[i + j] & 0x3F);
+        }
+
+        if (extra == 1 && codepoint < 0x80) {
+            return 0; /* overlong */
+        }
+        if (extra == 2 && codepoint < 0x800) {
+            return 0; /* overlong */
+        }
+        if (extra == 3 && codepoint < 0x10000) {
+            return 0; /* overlong */
+        }
+        if (codepoint > 0x10FFFF) {
+            return 0;
+        }
+        if (codepoint >= 0xD800 && codepoint <= 0xDFFF) {
+            return 0; /* UTF-16 surrogate */
+        }
+
+        i += (size_t)extra + 1;
+    }
+
+    return 1;
+}
+
+/*
+ * Encode one Unicode code point as GBK using the same table as gbconv8().
+ * Returns 0 and fills out_bytes on success, -1 if the code point is not
+ * representable in this table.
+ */
+static int unicode_to_gbk(uint32_t codepoint, uint8_t out_bytes[2])
+{
+    uint16_t byte1, byte2;
+    size_t table_len = sizeof(table) / sizeof(table[0]);
+
+    for (byte1 = 0x81; byte1 <= 0xFE; byte1++) {
+        for (byte2 = 0x40; byte2 <= 0xFE; byte2++) {
+            uint16_t index;
+
+            if (byte2 == 0x7F) {
+                continue;
+            }
+
+            index = gbk_to_index((char)byte1, (char)byte2);
+            if (index < table_len && table[index] == codepoint) {
+                out_bytes[0] = (uint8_t)byte1;
+                out_bytes[1] = (uint8_t)byte2;
+                return 0;
+            }
+        }
+    }
+
+    return -1;
+}
+
+/*
+ * Convert UTF-8 to GBK. Only the Basic Multilingual Plane is supported,
+ * because GBK cannot represent characters outside it.
+ *
+ * The output is not NUL-terminated; callers that need a fixed-size field
+ * should zero their buffer before calling and pad as appropriate.
+ */
+int utf8_to_gbk(const char *src, size_t srclen, char *dst, size_t dstlen)
+{
+    const unsigned char *input = (const unsigned char *)src;
+    size_t in_pos = 0;
+    size_t out_pos = 0;
+
+    if (src == NULL || dst == NULL) {
+        return -1;
+    }
+
+    while (in_pos < srclen && input[in_pos] != 0) {
+        uint32_t codepoint;
+        unsigned char first = input[in_pos];
+
+        if (first < 0x80) {
+            codepoint = first;
+            in_pos++;
+        } else if ((first & 0xE0) == 0xC0) {
+            if (in_pos + 1 >= srclen ||
+                    (input[in_pos + 1] & 0xC0) != 0x80) {
+                return -1;
+            }
+            codepoint = ((uint32_t)(first & 0x1F) << 6) |
+                        (uint32_t)(input[in_pos + 1] & 0x3F);
+            if (codepoint < 0x80) {
+                return -1; /* overlong encoding */
+            }
+            in_pos += 2;
+        } else if ((first & 0xF0) == 0xE0) {
+            if (in_pos + 2 >= srclen ||
+                    (input[in_pos + 1] & 0xC0) != 0x80 ||
+                    (input[in_pos + 2] & 0xC0) != 0x80) {
+                return -1;
+            }
+            codepoint = ((uint32_t)(first & 0x0F) << 12) |
+                        ((uint32_t)(input[in_pos + 1] & 0x3F) << 6) |
+                        (uint32_t)(input[in_pos + 2] & 0x3F);
+            if (codepoint < 0x800) {
+                return -1; /* overlong encoding */
+            }
+            if (codepoint >= 0xD800 && codepoint <= 0xDFFF) {
+                return -1; /* UTF-16 surrogate */
+            }
+            in_pos += 3;
+        } else {
+            return -1; /* 4-byte sequences are outside GBK */
+        }
+
+        if (codepoint < 0x80) {
+            if (out_pos + 1 > dstlen) {
+                return -1;
+            }
+            dst[out_pos++] = (char)codepoint;
+        } else {
+            uint8_t gbk_bytes[2];
+
+            if (unicode_to_gbk(codepoint, gbk_bytes) < 0) {
+                return -1;
+            }
+            if (out_pos + 2 > dstlen) {
+                return -1;
+            }
+            dst[out_pos++] = (char)gbk_bytes[0];
+            dst[out_pos++] = (char)gbk_bytes[1];
+        }
+    }
+
+    return (int)out_pos;
 }
 #endif
