@@ -112,7 +112,7 @@ void rjv3_print_cmdline_help(struct _packet_plugin* this) {
             "\t\t\t\t\t如 --rj-option 6a:000102 表示新增一条类型为 0x6a、内容为 0x00 0x01 0x02的字段\n"
             "\t\t\t\t\t:r 表示替换内置生成的字段，如 --rj-option 6f:000102:r 表示将内置算法生成的类型为 0x6f 的字段内容替换为 0x00 0x12 0x02\n"
             "\t\t\t\t\t当命令行与配置文件中同时存在此选项时，两处的选项都将发挥作用。若认证失败，请检查配置文件中是否有错误的参数\n"
-        "\t--service <str>\t\t\t自定义服务名 [默认" DEFAULT_SERVICE_NAME "]\n"
+        "\t--service <str>\t\t\t自定义服务名（UTF-8 自动转 GBK，或原始 GBK/ASCII） [默认" DEFAULT_SERVICE_NAME "]\n"
         "\t--version-str <str>\t\t自定义版本字符串 [默认" DEFAULT_VER_STR "]\n"
         "\t--fake-dns1 <str>\t\t自定义主 DNS 地址（点分十进制 IPv4 格式） [默认自动获取]\n"
         "\t--fake-dns2 <str>\t\t自定义次 DNS 地址（IPv4 / IPv6 不限） [默认自动获取]\n"
@@ -155,7 +155,7 @@ static RESULT rjv3_parse_one_opt(struct _packet_plugin* this, const char* option
             return FAILURE;
         }
     } else if (ISOPT("service")) {
-        COPY_N_ARG_TO(PRIV->service_name, RJV3_SIZE_SERVICE);
+        COPY_N_ARG_TO(PRIV->service_name, MAX_PROP_LEN);
     } else if (ISOPT("version-str")) {
         COPY_N_ARG_TO(PRIV->ver_str, MAX_PROP_LEN);
     } else if (ISOPT("fake-dns1")) {

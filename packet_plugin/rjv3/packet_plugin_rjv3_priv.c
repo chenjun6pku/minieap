@@ -5,6 +5,7 @@
 #include "if_impl.h"
 #include "checkV4.h"
 #include "config.h"
+#include "gbconv.h"
 #include "linkedlist.h"
 #include "logging.h"
 #include "net_util.h"
@@ -103,8 +104,40 @@ static void rjv3_set_v3_hash(uint8_t* hash_buf, ETH_EAP_FRAME* request) {
     memmove(hash_buf, _v3_buf, 0x80);
 }
 
+int rjv3_format_service_name(uint8_t* name_buf, size_t name_buf_len,
+                             const char* service_name) {
+    size_t len;
+
+    if (name_buf == NULL || service_name == NULL) {
+        return -1;
+    }
+
+    len = strlen(service_name);
+
+#ifdef ENABLE_GBCONV
+    if (utf8_is_valid(service_name, len)) {
+        memset(name_buf, 0, name_buf_len);
+        if (utf8_to_gbk(service_name, len, (char*)name_buf, name_buf_len) < 0) {
+            memset(name_buf, 0, name_buf_len);
+            return -1;
+        }
+        return 0;
+    }
+#endif
+
+    /* Invalid UTF-8 is treated as legacy raw GBK bytes. */
+    memset(name_buf, 0, name_buf_len);
+    if (len > name_buf_len) {
+        return -1;
+    }
+    memmove(name_buf, service_name, len);
+    return 0;
+}
+
 static void rjv3_set_service_name(uint8_t* name_buf, char* cmd_opt) {
-    memmove(name_buf, cmd_opt, strlen(cmd_opt));
+    if (rjv3_format_service_name(name_buf, RJV3_SIZE_SERVICE, cmd_opt) < 0) {
+        PR_WARN("服务名配置无效或无法转换为 GBK，将发送空服务名");
+    }
 }
 
 static void rjv3_set_secondary_dns(char* dns_ascii_buf, char* fake_dns) {
